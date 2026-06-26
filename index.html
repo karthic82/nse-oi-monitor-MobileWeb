@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>NSE Option Chain Analyzer - Mobile</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * { font-family: 'Inter', sans-serif; -webkit-tap-highlight-color: transparent; }
+        body { background-color: #0f172a; color: #e2e8f0; }
+        ::-webkit-scrollbar { width: 4px; height: 4px; }
+        ::-webkit-scrollbar-track { background: #1e293b; }
+        ::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
+        @keyframes pulse-green { 0%, 100% { background-color: rgba(34, 197, 94, 0.1); } 50% { background-color: rgba(34, 197, 94, 0.3); } }
+        @keyframes pulse-red { 0%, 100% { background-color: rgba(239, 68, 68, 0.1); } 50% { background-color: rgba(239, 68, 68, 0.3); } }
+        .bullish { color: #22c55e; background-color: rgba(34, 197, 94, 0.15); }
+        .bearish { color: #ef4444; background-color: rgba(239, 68, 68, 0.15); }
+        .glass-panel { background: rgba(30, 41, 59, 0.8); backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.05); }
+        .data-table { border-collapse: separate; border-spacing: 0; }
+        .data-table th { position: sticky; top: 0; background: #1e293b; z-index: 10; font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.05em; }
+        .data-table td { font-size: 0.75rem; border-bottom: 1px solid rgba(255,255,255,0.03); }
+        .loading-spinner { border: 3px solid rgba(255,255,255,0.1); border-top: 3px solid #3b82f6; border-radius: 50%; width: 24px; height: 24px; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        input, select { background: #1e293b; border: 1px solid #334155; color: white; border-radius: 8px; padding: 10px 12px; font-size: 0.875rem; width: 100%; outline: none; transition: border-color 0.2s; }
+        input:focus, select:focus { border-color: #3b82f6; }
+        .btn-primary { background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%); color: white; font-weight: 600; padding: 12px 24px; border-radius: 10px; border: none; width: 100%; transition: all 0.2s; box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3); }
+        .btn-primary:active { transform: translateY(1px); box-shadow: 0 2px 6px rgba(59, 130, 246, 0.3); }
+        .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+        .notification-toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(100px); background: #1e293b; border: 1px solid #334155; padding: 12px 20px; border-radius: 12px; box-shadow: 0 10px 40px rgba(0,0,0,0.4); z-index: 100; transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1); display: flex; align-items: center; gap: 10px; max-width: 90%; }
+        .notification-toast.show { transform: translateX(-50%) translateY(0); }
+        .metric-badge { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 20px; font-size: 0.7rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.02em; }
+        .pcr-gauge { height: 6px; background: #1e293b; border-radius: 3px; overflow: hidden; position: relative; }
+        .pcr-gauge-fill { height: 100%; border-radius: 3px; transition: width 0.5s ease; }
+        .live-dot { width: 8px; height: 8px; background: #22c55e; border-radius: 50%; display: inline-block; animation: blink 2s infinite; }
+        @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+    </style>
+</head>
+<body class="min-h-screen pb-20">
+    <header class="sticky top-0 z-50 glass-panel border-b border-white/5">
+        <div class="max-w-lg mx-auto px-4 py-3 flex items-center justify-between">
+            <div class="flex items-center gap-2">
+                <div class="w-8 h-8 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-lg flex items-center justify-center">
+                    <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-sm font-bold text-white leading-tight">NSE OI Analyzer</h1>
+                    <p class="text-[10px] text-slate-400">Mobile Edition</p>
+                </div>
+            </div>
+            <div id="connectionStatus" class="flex items-center gap-1.5 text-xs text-slate-400">
+                <span class="w-2 h-2 rounded-full bg-slate-600" id="statusDot"></span>
+                <span id="statusText">Offline</span>
+            </div>
+        </div>
+    </header>
+
+    <div id="setupScreen" class="max-w-lg mx-auto px-4 pt-6 space-y-6">
+        <div class="text-center mb-8">
+            <h2 class="text-2xl font-bold text-white mb-2">Option Chain Analysis</h2>
+            <p class="text-sm text-slate-400">Real-time Nifty OI data with technical indicators</p>
+        </div>
+
+        <div class="glass-panel rounded-2xl p-5 space-y-5">
+            <div>
+                <label class="block text-xs font-semibold text-slate-400 mb-2 uppercase tracking-wider">Mode</label>
+                <div class="grid grid-cols-2 gap-2">
+                    <button onclick="setMode('index')" id="btnIndex" class="py-3 px-4 rounded-xl text-sm font-medium transition-all bg-blue-600 text-white border border-blue-500">Index</button>
+                    <button onclick="setMode('stock')" id="btnStock" class="py-3 px-4 rounded-xl text-sm font-medium transition-all bg-slate-800 text-slate-400 border border-slate-700">Stock</button>
+                </div>
+            </div>
+
+            <div>
+                <label class="block text-xs font-semibold text-slate-400 mb-2 uppercase tracking-wider">Symbol</label>
+                <select id="symbolSelect" class="w-full">
+                    <option value="NIFTY">NIFTY</option>
+                    <option value="BANKNIFTY">BANKNIFTY</option>
+                    <option value="FINNIFTY">FINNIFTY</option>
+                    <option value="MIDCPNIFTY">MIDCPNIFTY</option>
+                    <option value="SENSEX">SENSEX</option>
+                </select>
+            </div>
+
+            <div>
+                <label class="block text-xs font-semibold text-slate-400 mb-2 uppercase tracking-wider">Expiry Date</label>
+                <select id="expirySelect" class="w-full">
+                    <option value="">Select Expiry</option>
+                </select>
+            </div>
+
+            <div>
+                <label class="block text-xs font-semibold text-slate-400 mb-2 uppercase tracking-wider">Base Strike Price</label>
+                <input type="number" id="strikeInput" placeholder="e.g., 24500" class="w-full">
+                <p class="text-[10px] text-slate-500 mt-1">Enter a strike price near current spot</p>
+            </div>
+
+            <div>
+                <label class="block text-xs font-semibold text-slate-400 mb-2 uppercase tracking-wider">Refresh Interval</label>
+                <div class="grid grid-cols-4 gap-2">
+                    <button onclick="setInterval(30)" class="interval-btn py-2 rounded-lg text-xs font-medium bg-slate-800 text-slate-400 border border-slate-700" data-interval="30">30s</button>
+                    <button onclick="setInterval(60)" class="interval-btn py-2 rounded-lg text-xs font-medium bg-blue-600 text-white border border-blue-500" data-interval="60">1m</button>
+                    <button onclick="setInterval(120)" class="interval-btn py-2 rounded-lg text-xs font-medium bg-slate-800 text-slate-400 border border-slate-700" data-interval="120">2m</button>
+                    <button onclick="setInterval(300)" class="interval-btn py-2 rounded-lg text-xs font-medium bg-slate-800 text-slate-400 border border-slate-700" data-interval="300">5m</button>
+                </div>
+            </div>
+
+            <button onclick="startAnalysis()" id="startBtn" class="btn-primary mt-4 flex items-center justify-center gap-2">
+                <span>Start Analysis</span>
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/>
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                </svg>
+            </button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+            <div class="glass-panel rounded-xl p-4">
+                <div class="text-2xl font-bold text-blue-400 mb-1">OI</div>
+                <div class="text-[10px] text-slate-400">Open Interest Analysis</div>
+            </div>
+            <div class="glass-panel rounded-xl p-4">
+                <div class="text-2xl font-bold text-purple-400 mb-1">PCR</div>
+                <div class="text-[10px] text-slate-400">Put Call Ratio</div>
+            </div>
+            <div class="glass-panel rounded-xl p-4">
+                <div class="text-2xl font-bold text-emerald-400 mb-1">ITM</div>
+                <div class="text-[10px] text-slate-400">In The Money Signals</div>
+            </div>
+            <div class="glass-panel rounded-xl p-4">
+                <div class="text-2xl font-bold text-orange-400 mb-1">Live</div>
+                <div class="text-[10px] text-slate-400">Real-time Updates</div>
+            </div>
+        </div>
+    </div>
+
+    <div id="analysisScreen" class="hidden max-w-lg mx-auto">
+        <div class="sticky top-[57px] z-40 glass-panel border-b border-white/5 px-4 py-3 flex items-center justify-between">
+            <div class="flex items-center gap-2">
+                <span class="live-dot"></span>
+                <span class="text-xs font-semibold text-white" id="activeSymbol">NIFTY</span>
+                <span class="text-[10px] text-slate-400" id="activeExpiry"></span>
+            </div>
+            <div class="flex items-center gap-2">
+                <button onclick="toggleAutoRefresh()" id="pauseBtn" class="p-2 rounded-lg bg-slate-800 text-slate-300">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 9v6m4-6v6m7-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                    </svg>
+                </button>
+                <button onclick="stopAnalysis()" class="p-2 rounded-lg bg-red-900/30 text-red-400 border border-red-900/50">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <div class="px-4 pt-4 space-y-3">
+            <div class="glass-panel rounded-xl p-4 flex items-center justify-between">
+                <div>
+                    <div class="text-[10px] text-slate-400 uppercase tracking-wider">Underlying Value</div>
+                    <div class="text-2xl font-bold text-white mt-1" id="spotPrice">--</div>
+                </div>
+                <div class="text-right">
+                    <div class="text-[10px] text-slate-400 uppercase tracking-wider">Last Update</div>
+                    <div class="text-sm font-mono text-slate-300 mt-1" id="lastUpdate">--:--:--</div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+                <div class="glass-panel rounded-xl p-4">
+                    <div class="text-[10px] text-slate-400 uppercase tracking-wider mb-2">PCR Ratio</div>
+                    <div class="text-2xl font-bold text-white" id="pcrValue">--</div>
+                    <div class="pcr-gauge mt-2">
+                        <div class="pcr-gauge-fill bg-blue-500" id="pcrGauge" style="width: 50%"></div>
+                    </div>
+                </div>
+                <div class="glass-panel rounded-xl p-4">
+                    <div class="text-[10px] text-slate-400 uppercase tracking-wider mb-2">OI Sentiment</div>
+                    <div class="metric-badge" id="oiSentiment">--</div>
+                    <div class="text-[10px] text-slate-500 mt-2" id="oiSentimentDetail">Waiting for data...</div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+                <div class="glass-panel rounded-xl p-3 border-l-2 border-slate-600" id="callExitsCard">
+                    <div class="text-[10px] text-slate-400 uppercase">Call Exits</div>
+                    <div class="text-lg font-bold mt-1" id="callExits">--</div>
+                </div>
+                <div class="glass-panel rounded-xl p-3 border-l-2 border-slate-600" id="putExitsCard">
+                    <div class="text-[10px] text-slate-400 uppercase">Put Exits</div>
+                    <div class="text-lg font-bold mt-1" id="putExits">--</div>
+                </div>
+                <div class="glass-panel rounded-xl p-3 border-l-2 border-slate-600" id="callItmCard">
+                    <div class="text-[10px] text-slate-400 uppercase">Call ITM</div>
+                    <div class="text-lg font-bold mt-1" id="callItm">--</div>
+                </div>
+                <div class="glass-panel rounded-xl p-3 border-l-2 border-slate-600" id="putItmCard">
+                    <div class="text-[10px] text-slate-400 uppercase">Put ITM</div>
+                    <div class="text-lg font-bold mt-1" id="putItm">--</div>
+                </div>
+            </div>
+
+            <div class="glass-panel rounded-xl p-4">
+                <div class="text-[10px] text-slate-400 uppercase tracking-wider mb-3">OI Boundaries</div>
+                <div class="space-y-2">
+                    <div class="flex justify-between items-center">
+                        <span class="text-xs text-slate-400">Upper (Resistance)</span>
+                        <div class="text-right">
+                            <div class="text-sm font-bold text-red-400" id="upperStrike1">--</div>
+                            <div class="text-[10px] text-slate-500" id="upperOI1">OI: --</div>
+                        </div>
+                    </div>
+                    <div class="w-full h-px bg-white/5"></div>
+                    <div class="flex justify-between items-center">
+                        <span class="text-xs text-slate-400">Lower (Support)</span>
+                        <div class="text-right">
+                            <div class="text-sm font-bold text-green-400" id="lowerStrike1">--</div>
+                            <div class="text-[10px] text-slate-500" id="lowerOI1">OI: --</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="px-4 pt-4 pb-6">
+            <div class="flex items-center justify-between mb-3">
+                <h3 class="text-sm font-semibold text-white">History</h3>
+                <span class="text-[10px] text-slate-500" id="recordCount">0 records</span>
+            </div>
+            <div class="glass-panel rounded-xl overflow-hidden">
+                <div class="overflow-x-auto">
+                    <table class="w-full data-table">
+                        <thead>
+                            <tr class="text-left">
+                                <th class="px-3 py-2 text-slate-400 font-medium">Time</th>
+                                <th class="px-3 py-2 text-slate-400 font-medium">Value</th>
+                                <th class="px-3 py-2 text-slate-400 font-medium">Call∑</th>
+                                <th class="px-3 py-2 text-slate-400 font-medium">Put∑</th>
+                                <th class="px-3 py-2 text-slate-400 font-medium">Diff</th>
+                            </tr>
+                        </thead>
+                        <tbody id="dataTableBody" class="divide-y divide-white/5"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="notification" class="notification-toast">
+        <div class="w-2 h-2 rounded-full bg-blue-500" id="notifDot"></div>
+        <span class="text-sm text-white" id="notifText">Notification</span>
+    </div>
+
+    <script>
+        let state = { mode: 'index', symbol: 'NIFTY', expiry: '', strikePrice: 0, interval: 60, isRunning: false, autoRefresh: true, dataHistory: [], lastData: null, refreshTimer: null, expiries: [] };
+
+        document.addEventListener('DOMContentLoaded', () => { loadExpiries(); });
+
+        function setMode(mode) {
+            state.mode = mode;
+            const btnIndex = document.getElementById('btnIndex');
+            const btnStock = document.getElementById('btnStock');
+            const select = document.getElementById('symbolSelect');
+            if (mode === 'index') {
+                btnIndex.className = 'py-3 px-4 rounded-xl text-sm font-medium transition-all bg-blue-600 text-white border border-blue-500';
+                btnStock.className = 'py-3 px-4 rounded-xl text-sm font-medium transition-all bg-slate-800 text-slate-400 border border-slate-700';
+                select.innerHTML = '<option value="NIFTY">NIFTY</option><option value="BANKNIFTY">BANKNIFTY</option><option value="FINNIFTY">FINNIFTY</option><option value="MIDCPNIFTY">MIDCPNIFTY</option><option value="SENSEX">SENSEX</option>';
+            } else {
+                btnStock.className = 'py-3 px-4 rounded-xl text-sm font-medium transition-all bg-blue-600 text-white border border-blue-500';
+                btnIndex.className = 'py-3 px-4 rounded-xl text-sm font-medium transition-all bg-slate-800 text-slate-400 border border-slate-700';
+                select.innerHTML = '<option value="RELIANCE">RELIANCE</option><option value="TCS">TCS</option><option value="INFY">INFY</option><option value="HDFCBANK">HDFCBANK</option><option value="ICICIBANK">ICICIBANK</option><option value="SBIN">SBIN</option><option value="TATAMOTORS">TATAMOTORS</option><option value="ADANIENT">ADANIENT</option>';
+            }
+            state.symbol = select.value;
+            loadExpiries();
+        }
+
+        function setInterval(seconds) {
+            state.interval = seconds;
+            document.querySelectorAll('.interval-btn').forEach(btn => {
+                const val = parseInt(btn.dataset.interval);
+                if (val === seconds) { btn.className = 'interval-btn py-2 rounded-lg text-xs font-medium bg-blue-600 text-white border border-blue-500'; }
+                else { btn.className = 'interval-btn py-2 rounded-lg text-xs font-medium bg-slate-800 text-slate-400 border border-slate-700'; }
+            });
+        }
+
+        document.getElementById('symbolSelect').addEventListener('change', (e) => { state.symbol = e.target.value; loadExpiries(); });
+
+        function loadExpiries() {
+            const today = new Date();
+            const expiries = [];
+            for (let i = 0; i < 4; i++) {
+                const d = new Date(today);
+                d.setDate(today.getDate() + (i * 7));
+                const dateStr = d.toISOString().split('T')[0];
+                expiries.push(dateStr);
+            }
+            state.expiries = expiries;
+            const select = document.getElementById('expirySelect');
+            select.innerHTML = '<option value="">Select Expiry</option>';
+            expiries.forEach(exp => {
+                const option = document.createElement('option');
+                option.value = exp;
+                option.textContent = new Date(exp).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+                select.appendChild(option);
+            });
+        }
+
+        async function startAnalysis() {
+            const expiry = document.getElementById('expirySelect').value;
+            const strike = document.getElementById('strikeInput').value;
+            if (!expiry) { showNotification('Please select an expiry date', 'error'); return; }
+            if (!strike) { showNotification('Please enter a strike price', 'error'); return; }
+            state.expiry = expiry;
+            state.strikePrice = parseInt(strike);
+            state.isRunning = true;
+            document.getElementById('setupScreen').classList.add('hidden');
+            document.getElementById('analysisScreen').classList.remove('hidden');
+            document.getElementById('activeSymbol').textContent = state.symbol;
+            document.getElementById('activeExpiry').textContent = new Date(state.expiry).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+            updateConnectionStatus('connecting');
+            await fetchData();
+            startRefreshTimer();
+        }
+
+        function startRefreshTimer() {
+            if (state.refreshTimer) clearInterval(state.refreshTimer);
+            state.refreshTimer = setInterval(() => { if (state.autoRefresh && state.isRunning) fetchData(); }, state.interval * 1000);
+        }
+
+        function toggleAutoRefresh() {
+            state.autoRefresh = !state.autoRefresh;
+            const btn = document.getElementById('pauseBtn');
+            if (state.autoRefresh) {
+                btn.className = 'p-2 rounded-lg bg-slate-800 text-slate-300';
+                btn.innerHTML = '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 9v6m4-6v6m7-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>';
+                showNotification('Auto-refresh resumed');
+            } else {
+                btn.className = 'p-2 rounded-lg bg-yellow-900/30 text-yellow-400 border border-yellow-900/50';
+                btn.innerHTML = '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>';
+                showNotification('Auto-refresh paused');
+            }
+        }
+
+        function stopAnalysis() {
+            state.isRunning = false;
+            if (state.refreshTimer) clearInterval(state.refreshTimer);
+            state.dataHistory = [];
+            state.lastData = null;
+            document.getElementById('analysisScreen').classList.add('hidden');
+            document.getElementById('setupScreen').classList.remove('hidden');
+            updateConnectionStatus('offline');
+        }
+
+        async function fetchData() {
+            try {
+                updateConnectionStatus('connecting');
+                await new Promise(r => setTimeout(r, 800));
+                const data = generateMockData();
+                processData(data);
+                updateConnectionStatus('online');
+            } catch (error) {
+                console.error('Fetch error:', error);
+                updateConnectionStatus('error');
+                showNotification('Failed to fetch data. Retrying...', 'error');
+            }
+        }
+
+        function generateMockData() {
+            const now = new Date();
+            const timeStr = now.toTimeString().split(' ')[0];
+            const baseSpot = state.strikePrice + (Math.random() - 0.5) * 200;
+            const spotChange = state.lastData ? baseSpot - state.lastData.underlyingValue : (Math.random() - 0.5) * 10;
+            const strikes = [];
+            const step = state.symbol.includes('BANK') ? 100 : 50;
+            const startStrike = state.strikePrice - (step * 10);
+            for (let i = 0; i < 21; i++) {
+                const strike = startStrike + (i * step);
+                const distance = Math.abs(strike - baseSpot);
+                const callOI = Math.max(0, (100 - distance/10) * 1000 + (Math.random() - 0.5) * 5000);
+                const putOI = Math.max(0, (100 - distance/10) * 1000 + (Math.random() - 0.5) * 5000);
+                const callChange = (Math.random() - 0.5) * 2000;
+                const putChange = (Math.random() - 0.5) * 2000;
+                strikes.push({ strikePrice: strike, callOI: Math.round(callOI), putOI: Math.round(putOI), callChangeOI: Math.round(callChange), putChangeOI: Math.round(putChange), callVolume: Math.round(Math.random() * 10000), putVolume: Math.round(Math.random() * 10000) });
+            }
+            const atmIndex = strikes.reduce((closest, curr, idx) => Math.abs(curr.strikePrice - baseSpot) < Math.abs(strikes[closest].strikePrice - baseSpot) ? idx : closest, 0);
+            const atmStrike = strikes[atmIndex];
+            const callSum = (strikes[atmIndex].callChangeOI + (strikes[atmIndex + 1]?.callChangeOI || 0) + (strikes[atmIndex + 2]?.callChangeOI || 0)) / 1000;
+            const putSum = (strikes[atmIndex].putChangeOI + (strikes[atmIndex - 1]?.putChangeOI || 0) + (strikes[atmIndex - 2]?.putChangeOI || 0)) / 1000;
+            const difference = callSum - putSum;
+            const callBoundary = (strikes[atmIndex + 2]?.callChangeOI || 0) / 1000;
+            const putBoundary = atmStrike.putChangeOI / 1000;
+            const callITMStrike = strikes[atmIndex + 4];
+            const putITMStrike = strikes[atmIndex - 2];
+            const callITMRatio = callITMStrike ? Math.abs(callITMStrike.putChangeOI / (callITMStrike.callChangeOI || 1)) : 0;
+            const putITMRatio = putITMStrike ? Math.abs(putITMStrike.callChangeOI / (putITMStrike.putChangeOI || 1)) : 0;
+            const upperStrikes = strikes.slice(atmIndex + 1).sort((a, b) => b.callOI - a.callOI);
+            const lowerStrikes = strikes.slice(0, atmIndex).sort((a, b) => b.putOI - a.putOI);
+            const totalCallOI = strikes.reduce((sum, s) => sum + s.callOI, 0);
+            const totalPutOI = strikes.reduce((sum, s) => sum + s.putOI, 0);
+            const pcr = totalPutOI / (totalCallOI || 1);
+            return { timestamp: timeStr, underlyingValue: parseFloat(baseSpot.toFixed(2)), spotChange: parseFloat(spotChange.toFixed(2)), strikes: strikes, atmStrike: atmStrike.strikePrice, callSum: parseFloat(callSum.toFixed(1)), putSum: parseFloat(putSum.toFixed(1)), difference: parseFloat(difference.toFixed(1)), callBoundary: parseFloat(callBoundary.toFixed(1)), putBoundary: parseFloat(putBoundary.toFixed(1)), callITM: callITMRatio > 1.5 || (callITMStrike?.callChangeOI < 0) ? 'Yes' : 'No', putITM: putITMRatio > 1.5 || (putITMStrike?.putChangeOI < 0) ? 'Yes' : 'No', callExits: callSum < 0 || callBoundary < 0 ? 'Yes' : 'No', putExits: putSum < 0 || putBoundary < 0 ? 'Yes' : 'No', upperStrike1: upperStrikes[0]?.strikePrice || 0, upperOI1: ((upperStrikes[0]?.callOI || 0) / 1000).toFixed(1), upperStrike2: upperStrikes[1]?.strikePrice || 0, upperOI2: ((upperStrikes[1]?.callOI || 0) / 1000).toFixed(1), lowerStrike1: lowerStrikes[0]?.strikePrice || 0, lowerOI1: ((lowerStrikes[0]?.putOI || 0) / 1000).toFixed(1), lowerStrike2: lowerStrikes[1]?.strikePrice || 0, lowerOI2: ((lowerStrikes[1]?.putOI || 0) / 1000).toFixed(1), pcr: parseFloat(pcr.toFixed(2)), oiSentiment: callSum > putSum ? 'Bearish' : 'Bullish' };
+        }
+
+        function processData(data) {
+            if (state.lastData && state.lastData.timestamp === data.timestamp && Math.abs(state.lastData.underlyingValue - data.underlyingValue) < 0.01) return;
+            state.lastData = data;
+            state.dataHistory.unshift(data);
+            if (state.dataHistory.length > 50) state.dataHistory.pop();
+            updateDisplay(data);
+            checkAlerts(data);
+        }
+
+        function updateDisplay(data) {
+            const spotEl = document.getElementById('spotPrice');
+            spotEl.textContent = data.underlyingValue.toLocaleString('en-IN');
+            spotEl.className = `text-2xl font-bold mt-1 ${data.spotChange >= 0 ? 'text-green-400' : 'text-red-400'}`;
+            document.getElementById('lastUpdate').textContent = data.timestamp;
+            document.getElementById('pcrValue').textContent = data.pcr;
+            const pcrPercent = Math.min(100, Math.max(0, (data.pcr / 2) * 100));
+            document.getElementById('pcrGauge').style.width = pcrPercent + '%';
+            document.getElementById('pcrGauge').className = `pcr-gauge-fill ${data.pcr > 1 ? 'bg-green-500' : data.pcr < 0.8 ? 'bg-red-500' : 'bg-blue-500'}`;
+            const sentimentEl = document.getElementById('oiSentiment');
+            sentimentEl.textContent = data.oiSentiment;
+            sentimentEl.className = `metric-badge ${data.oiSentiment === 'Bullish' ? 'bullish' : 'bearish'}`;
+            document.getElementById('oiSentimentDetail').textContent = `Call∑: ${data.callSum}K | Put∑: ${data.putSum}K`;
+            updateSignalCard('callExits', data.callExits);
+            updateSignalCard('putExits', data.putExits);
+            updateSignalCard('callItm', data.callITM);
+            updateSignalCard('putItm', data.putITM);
+            document.getElementById('upperStrike1').textContent = data.upperStrike1;
+            document.getElementById('upperOI1').textContent = `OI: ${data.upperOI1}K`;
+            document.getElementById('lowerStrike1').textContent = data.lowerStrike1;
+            document.getElementById('lowerOI1').textContent = `OI: ${data.lowerOI1}K`;
+            updateTable();
+            document.getElementById('recordCount').textContent = `${state.dataHistory.length} records`;
+        }
+
+        function updateSignalCard(id, value) {
+            const card = document.getElementById(id + 'Card');
+            const text = document.getElementById(id);
+            text.textContent = value;
+            if (value === 'Yes') {
+                card.className = `glass-panel rounded-xl p-3 border-l-2 ${id.includes('call') ? 'border-green-500' : 'border-red-500'}`;
+                text.className = 'text-lg font-bold mt-1 ' + (id.includes('call') ? 'text-green-400' : 'text-red-400');
+            } else {
+                card.className = 'glass-panel rounded-xl p-3 border-l-2 border-slate-600';
+                text.className = 'text-lg font-bold mt-1 text-slate-400';
+            }
+        }
+
+        function updateTable() {
+            const tbody = document.getElementById('dataTableBody');
+            tbody.innerHTML = '';
+            state.dataHistory.slice(0, 20).forEach((row, idx) => {
+                const tr = document.createElement('tr');
+                const prevRow = state.dataHistory[idx + 1];
+                const valueClass = prevRow ? (row.underlyingValue > prevRow.underlyingValue ? 'text-green-400' : 'text-red-400') : 'text-white';
+                const diffClass = row.difference > 0 ? 'text-red-400' : row.difference < 0 ? 'text-green-400' : 'text-slate-400';
+                tr.innerHTML = `<td class="px-3 py-2 text-slate-300 font-mono">${row.timestamp}</td><td class="px-3 py-2 ${valueClass} font-semibold">${row.underlyingValue.toFixed(2)}</td><td class="px-3 py-2 ${row.callSum > 0 ? 'text-red-400' : 'text-green-400'}">${row.callSum}</td><td class="px-3 py-2 ${row.putSum > 0 ? 'text-green-400' : 'text-red-400'}">${row.putSum}</td><td class="px-3 py-2 ${diffClass} font-semibold">${row.difference > 0 ? '+' : ''}${row.difference}</td>`;
+                tbody.appendChild(tr);
+            });
+        }
+
+        function checkAlerts(data) {
+            if (!state.lastData || state.dataHistory.length < 2) return;
+            const prev = state.dataHistory[1];
+            if (prev.oiSentiment !== data.oiSentiment) showNotification(`OI changed to ${data.oiSentiment}`, data.oiSentiment === 'Bullish' ? 'success' : 'warning');
+            if (prev.callExits !== data.callExits && data.callExits === 'Yes') showNotification('Call writers exiting - Bullish signal!', 'success');
+            if (prev.putExits !== data.putExits && data.putExits === 'Yes') showNotification('Put writers exiting - Bearish signal!', 'warning');
+            if (prev.callITM !== data.callITM && data.callITM === 'Yes') showNotification('Call ITM signal triggered!', 'success');
+            if (prev.putITM !== data.putITM && data.putITM === 'Yes') showNotification('Put ITM signal triggered!', 'warning');
+        }
+
+        function showNotification(message, type = 'info') {
+            const notif = document.getElementById('notification');
+            const dot = document.getElementById('notifDot');
+            const text = document.getElementById('notifText');
+            text.textContent = message;
+            const colors = { info: 'bg-blue-500', success: 'bg-green-500', warning: 'bg-yellow-500', error: 'bg-red-500' };
+            dot.className = `w-2 h-2 rounded-full ${colors[type] || colors.info}`;
+            notif.classList.add('show');
+            setTimeout(() => notif.classList.remove('show'), 3000);
+        }
+
+        function updateConnectionStatus(status) {
+            const dot = document.getElementById('statusDot');
+            const text = document.getElementById('statusText');
+            const configs = { online: { color: 'bg-green-500', text: 'Live', textColor: 'text-green-400' }, offline: { color: 'bg-slate-600', text: 'Offline', textColor: 'text-slate-400' }, connecting: { color: 'bg-yellow-500 animate-pulse', text: 'Connecting...', textColor: 'text-yellow-400' }, error: { color: 'bg-red-500', text: 'Error', textColor: 'text-red-400' } };
+            const config = configs[status];
+            dot.className = `w-2 h-2 rounded-full ${config.color}`;
+            text.textContent = config.text;
+            text.className = `text-xs ${config.textColor}`;
+        }
+
+        document.addEventListener('visibilitychange', () => { if (!document.hidden && state.isRunning && state.autoRefresh) fetchData(); });
+    </script>
+</body>
+</html>
